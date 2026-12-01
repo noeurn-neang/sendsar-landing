@@ -14,7 +14,7 @@ import {
   formatMinutes,
   usagePercent,
 } from "@/lib/dashboard/format";
-import { getPlanDisplayName } from "@/lib/pricing";
+import { getPlanDisplayName } from "@/lib/pricing-source";
 
 export default async function DashboardUsagePage() {
   const session = await auth();
@@ -23,7 +23,7 @@ export default async function DashboardUsagePage() {
   }
 
   const planId = session.user.plan ?? "free";
-  const planName = getPlanDisplayName(planId);
+  const planName = await getPlanDisplayName(planId);
   const usage = await getTenantUsageSnapshot({
     accountId: session.user.accountId,
     tenantId: session.user.tenantId,

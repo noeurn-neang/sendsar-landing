@@ -18,7 +18,7 @@ import {
   formatMinutes,
   usagePercent,
 } from "@/lib/dashboard/format";
-import { getPlanDisplayName } from "@/lib/pricing";
+import { getPlanDisplayName } from "@/lib/pricing-source";
 import { siteConfig } from "@/lib/site";
 
 export default async function DashboardOverviewPage() {
@@ -30,7 +30,7 @@ export default async function DashboardOverviewPage() {
   const brief = await getTenantBrief(session.user.accountId, session.user.tenantId);
   const planId =
     (brief?.plan ?? session.user.plan ?? "free").trim().toLowerCase() || "free";
-  const planName = getPlanDisplayName(planId);
+  const planName = await getPlanDisplayName(planId);
   const [usage, lastWebhookTest] = await Promise.all([
     getTenantUsageSnapshot({
       accountId: session.user.accountId,

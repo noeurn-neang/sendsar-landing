@@ -1,15 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { PricingBillingToggle } from "@/components/landing/PricingBillingToggle";
-import {
-  defaultBillingPeriod,
-  getPricingTiers,
-  type BillingPeriod,
-  type PricingTier,
-} from "@/lib/pricing";
+import type { BillingPeriod, PricingTier, PricingView } from "@/lib/pricing";
 
 /** Reserved badge row height so every card’s header block lines up. */
 const BADGE_PLACEHOLDER = "Most popular";
@@ -20,13 +15,21 @@ export type PricingCtaContext = {
   isCurrent: boolean;
 };
 
-function PriceDisplay({ tier, period }: { tier: PricingTier; period: BillingPeriod }) {
+function PriceDisplay({
+  tier,
+  period,
+  billedMonthly,
+}: {
+  tier: PricingTier;
+  period: BillingPeriod;
+  billedMonthly: string;
+}) {
   const isAnnual = period === "annual";
   const hasDiscount = isAnnual && Boolean(tier.savingsBadge && tier.compareAt);
   const billingNote = isAnnual
     ? tier.billingSubtext
     : tier.priceSuffix
-      ? "Billed monthly"
+      ? billedMonthly
       : null;
 
   return (
@@ -155,14 +158,16 @@ export function pricingCtaClassName(tier: PricingTier, disabled?: boolean): stri
 }
 
 export function PricingCards({
+  pricing,
   compact = false,
   showBillingToggle = false,
-  defaultPeriod = defaultBillingPeriod,
+  defaultPeriod,
   period: controlledPeriod,
   onPeriodChange,
   currentPlanId,
   renderCta,
 }: {
+  pricing: PricingView;
   compact?: boolean;
   showBillingToggle?: boolean;
   defaultPeriod?: BillingPeriod;
@@ -171,7 +176,9 @@ export function PricingCards({
   currentPlanId?: string;
   renderCta?: (ctx: PricingCtaContext) => ReactNode;
 }) {
-  const [internalPeriod, setInternalPeriod] = useState<BillingPeriod>(defaultPeriod);
+  const [internalPeriod, setInternalPeriod] = useState<BillingPeriod>(
+    defaultPeriod ?? pricing.defaultBillingPeriod,
+  );
   const period = controlledPeriod ?? internalPeriod;
   const setPeriod = (next: BillingPeriod) => {
     onPeriodChange?.(next);
@@ -179,7 +186,7 @@ export function PricingCards({
       setInternalPeriod(next);
     }
   };
-  const tiers = useMemo(() => getPricingTiers(period), [period]);
+  const tiers = pricing.tiers[period];
   const colClass =
     tiers.length <= 1
       ? "sm:grid-cols-1"
@@ -193,7 +200,7 @@ export function PricingCards({
     <div>
       {showBillingToggle ? (
         <div className="relative z-20 mb-10 sm:mb-12">
-          <PricingBillingToggle value={period} onChange={setPeriod} />
+          <PricingBillingToggle value={period} onChange={setPeriod} toggle={pricing.toggle} />
         </div>
       ) : null}
 
@@ -237,7 +244,7 @@ export function PricingCards({
               </div>
 
               <div className="flex items-start justify-center mt-3">
-                <PriceDisplay tier={tier} period={period} />
+                <PriceDisplay tier={tier} period={period} billedMonthly={pricing.copy.billedMonthly} />
               </div>
 
               <p className="text-center text-xs leading-relaxed text-slate-600 dark:text-slate-400 min-h-[2.5rem]">

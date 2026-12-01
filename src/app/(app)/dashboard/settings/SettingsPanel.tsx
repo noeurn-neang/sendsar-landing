@@ -16,7 +16,7 @@ import type {
   TenantSettingsView,
 } from "@/lib/control-plane/settings";
 import type { WebhookTestResult } from "@/lib/dashboard/webhook";
-import { getPlanDisplayName } from "@/lib/pricing";
+import { planDisplayNameFrom } from "@/lib/pricing";
 import { siteConfig } from "@/lib/site";
 import { normalizeSlugInput } from "@/lib/control-plane/slug";
 
@@ -25,6 +25,7 @@ type SettingsPanelProps = {
   account: AccountSettingsView;
   apps: TenantAppView[];
   lastWebhookTest: WebhookTestResult | null;
+  planNames: Record<string, string>;
 };
 
 function SettingsSection({
@@ -196,6 +197,7 @@ export function SettingsPanel({
   account,
   apps,
   lastWebhookTest,
+  planNames,
 }: SettingsPanelProps) {
   const router = useRouter();
   const { update } = useSession();
@@ -369,7 +371,7 @@ export function SettingsPanel({
         </SettingRow>
         <SettingRow title="Plan" description="Current billing plan for this workspace.">
           <div className="flex h-9 items-center gap-2">
-            <StatusPill>{getPlanDisplayName(tenant.plan)}</StatusPill>
+            <StatusPill>{planDisplayNameFrom(planNames, tenant.plan)}</StatusPill>
             <StatusPill tone={tenant.status === "active" ? "success" : "warning"}>
               {tenant.status}
             </StatusPill>

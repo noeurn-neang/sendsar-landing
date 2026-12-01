@@ -1,9 +1,10 @@
 import { JsonLd } from "@/components/seo/JsonLd";
 import { absoluteUrl } from "@/lib/seo";
-import { getSchemaHighPrice, getPricingTiers } from "@/lib/pricing";
+import { getPricing } from "@/lib/pricing-source";
 import { siteConfig } from "@/lib/site";
 
-export function HomeJsonLd() {
+export async function HomeJsonLd() {
+  const pricing = await getPricing();
   return (
     <JsonLd
       data={{
@@ -35,9 +36,9 @@ export function HomeJsonLd() {
             offers: {
               "@type": "AggregateOffer",
               lowPrice: "0",
-              highPrice: getSchemaHighPrice(),
-              priceCurrency: "USD",
-              offerCount: String(getPricingTiers().length),
+              highPrice: pricing.getSchemaHighPrice(),
+              priceCurrency: pricing.currency,
+              offerCount: String(pricing.getPricingTiers().length),
             },
           },
         ],

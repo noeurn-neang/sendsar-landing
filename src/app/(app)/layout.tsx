@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import { AuthSessionProvider } from "@/components/auth/AuthSessionProvider";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { getTenantBrief } from "@/lib/control-plane/accounts";
-import { getPlanDisplayName } from "@/lib/pricing";
+import { getPlanDisplayName } from "@/lib/pricing-source";
 import type { WorkspaceSummary } from "@/lib/dashboard/workspace";
 
 export const metadata = {
@@ -36,7 +36,7 @@ export default async function AppLayout({
     name: brief?.name ?? session.user.tenantName,
     slug: brief?.slug ?? session.user.tenantSlug,
     planId,
-    planName: getPlanDisplayName(planId),
+    planName: await getPlanDisplayName(planId),
   };
 
   return (

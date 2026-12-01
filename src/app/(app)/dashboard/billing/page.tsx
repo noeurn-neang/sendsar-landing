@@ -19,7 +19,7 @@ import {
   formatMinutes,
   usagePercent,
 } from "@/lib/dashboard/format";
-import { getPlanDisplayName } from "@/lib/pricing";
+import { getPlanDisplayName, getPricingView } from "@/lib/pricing-source";
 
 type BillingPageProps = {
   searchParams: Promise<{ upgraded?: string }>;
@@ -35,7 +35,8 @@ export default async function DashboardBillingPage({ searchParams }: BillingPage
   const brief = await getTenantBrief(session.user.accountId, session.user.tenantId);
   const planId =
     (brief?.plan ?? session.user.plan ?? "free").trim().toLowerCase() || "free";
-  const planName = getPlanDisplayName(planId);
+  const planName = await getPlanDisplayName(planId);
+  const pricing = await getPricingView();
   const tenantId = session.user.tenantId;
   const slug = brief?.slug ?? session.user.tenantSlug ?? null;
   const abaEnabled = isAbaPaywayEnabled();
@@ -76,7 +77,7 @@ export default async function DashboardBillingPage({ searchParams }: BillingPage
 
       {needsUpgrade ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-5 py-4 text-sm text-console-fg">
-          You&apos;re approaching or at a plan limit for {usage.periodLabel}. Upgrade to Plus or Pro
+          You&apos;re approaching or at a plan limit for {usage.periodLabel}. Upgrade to {pricing.paidPlanNames}
           for higher allowances.
         </div>
       ) : null}
@@ -94,6 +95,7 @@ export default async function DashboardBillingPage({ searchParams }: BillingPage
           tenantId={tenantId}
           slug={slug}
           abaEnabled={abaEnabled}
+          pricing={pricing}
           upgraded={params.upgraded === "1"}
         />
 

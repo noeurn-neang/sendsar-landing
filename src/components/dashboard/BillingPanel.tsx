@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { PlanPickerModal } from "@/components/dashboard/PlanPickerModal";
 import { Panel, StatusPill } from "@/components/dashboard/ui";
+import type { PricingView } from "@/lib/pricing";
 
 type BillingPanelProps = {
   planId: string;
@@ -12,6 +13,7 @@ type BillingPanelProps = {
   tenantId: string;
   slug: string | null;
   abaEnabled: boolean;
+  pricing: PricingView;
   upgraded?: boolean;
 };
 
@@ -21,6 +23,7 @@ export function BillingPanel({
   tenantId,
   slug,
   abaEnabled,
+  pricing,
   upgraded,
 }: BillingPanelProps) {
   const [open, setOpen] = useState(false);
@@ -70,6 +73,7 @@ export function BillingPanel({
         slug={slug}
         planName={planName}
         abaEnabled={abaEnabled}
+        pricing={pricing}
       />
     </div>
   );

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { SettingsPanel } from "@/app/(app)/dashboard/settings/SettingsPanel";
 import { getSettingsPageData } from "@/lib/control-plane/settings";
+import { getPricingView } from "@/lib/pricing-source";
 
 export default async function DashboardSettingsPage() {
   const session = await auth();
@@ -30,12 +31,15 @@ export default async function DashboardSettingsPage() {
     );
   }
 
+  const pricing = await getPricingView();
+
   return (
     <SettingsPanel
       tenant={data.tenant}
       account={data.account}
       apps={data.apps}
       lastWebhookTest={data.lastWebhookTest}
+      planNames={pricing.planNames}
     />
   );
 }

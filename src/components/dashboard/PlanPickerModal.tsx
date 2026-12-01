@@ -13,10 +13,9 @@ import {
   buildUpgradeTelegramUrl,
 } from "@/lib/billing/contact";
 import {
-  defaultBillingPeriod,
-  getCheckoutAmountUsd,
-  getPlanDisplayName,
+  planDisplayNameFrom,
   type BillingPeriod,
+  type PricingView,
 } from "@/lib/pricing";
 
 type PlanPickerModalProps = {
@@ -27,14 +26,13 @@ type PlanPickerModalProps = {
   slug: string | null;
   planName: string;
   abaEnabled: boolean;
+  pricing: PricingView;
 };
-
-type PaidPlanId = "plus" | "pro";
 
 type Step =
   | { kind: "plans" }
-  | { kind: "pay"; planId: PaidPlanId; period: BillingPeriod }
-  | { kind: "aba"; planId: PaidPlanId; period: BillingPeriod };
+  | { kind: "pay"; planId: string; period: BillingPeriod }
+  | { kind: "aba"; planId: string; period: BillingPeriod };
 
 export function PlanPickerModal({
   open,
@@ -44,14 +42,16 @@ export function PlanPickerModal({
   slug,
   planName,
   abaEnabled,
+  pricing,
 }: PlanPickerModalProps) {
-  const [period, setPeriod] = useState<BillingPeriod>(defaultBillingPeriod);
+  const defaultPeriod = pricing.defaultBillingPeriod;
+  const [period, setPeriod] = useState<BillingPeriod>(defaultPeriod);
   const [step, setStep] = useState<Step>({ kind: "plans" });
 
   useEffect(() => {
     if (!open) {
       setStep({ kind: "plans" });
-      setPeriod(defaultBillingPeriod);
+      setPeriod(defaultPeriod);
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -64,7 +64,7 @@ export function PlanPickerModal({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open, onClose, defaultPeriod]);
 
   if (!open) return null;
 
@@ -86,7 +86,7 @@ export function PlanPickerModal({
       );
     }
 
-    if (tier.id === "plus" || tier.id === "pro") {
+    if (pricing.checkoutUsd[selectedPeriod]?.[tier.id] != null) {
       return (
         <button
           type="button"
@@ -94,7 +94,7 @@ export function PlanPickerModal({
           onClick={() =>
             setStep({
               kind: "pay",
-              planId: tier.id as PaidPlanId,
+              planId: tier.id,
               period: selectedPeriod,
             })
           }
@@ -104,10 +104,10 @@ export function PlanPickerModal({
       );
     }
 
-    if (tier.id === "enterprise") {
+    if (tier.ctaHref.startsWith("http") || tier.ctaHref.startsWith("mailto")) {
       return (
         <a
-          href={contactFor("Enterprise")}
+          href={contactFor(tier.name)}
           target="_blank"
           rel="noopener noreferrer"
           className={pricingCtaClassName(tier)}
@@ -201,6 +201,7 @@ export function PlanPickerModal({
           {step.kind === "plans" ? (
             <div className="space-y-6">
               <PricingCards
+                pricing={pricing}
                 compact
                 showBillingToggle
                 period={period}
@@ -224,6 +225,7 @@ export function PlanPickerModal({
                     tenantId,
                     slug,
                     currentPlan: planName,
+                    defaultDesiredPlan: pricing.paidPlanNames,
                   })}
                   className="font-medium text-brand hover:text-brand-strong"
                 >
@@ -239,15 +241,16 @@ export function PlanPickerModal({
               planId={step.planId}
               period={step.period}
               abaEnabled={abaEnabled}
+              pricing={pricing}
               contactTelegramUrl={contactFor(
-                getPlanDisplayName(step.planId),
+                planDisplayNameFrom(pricing.planNames, step.planId),
                 step.period,
               )}
               contactMailtoUrl={buildUpgradeMailto({
                 tenantId,
                 slug,
                 currentPlan: planName,
-                desiredPlan: getPlanDisplayName(step.planId),
+                desiredPlan: planDisplayNameFrom(pricing.planNames, step.planId),
                 period: step.period,
               })}
               onBack={() => setStep({ kind: "plans" })}
@@ -262,7 +265,7 @@ export function PlanPickerModal({
               planId={step.planId}
               period={step.period}
               contactTelegramUrl={contactFor(
-                getPlanDisplayName(step.planId),
+                planDisplayNameFrom(pricing.planNames, step.planId),
                 step.period,
               )}
               onClose={onClose}
@@ -324,21 +327,23 @@ function PaymentMethodStep({
   planId,
   period,
   abaEnabled,
+  pricing,
   contactTelegramUrl,
   contactMailtoUrl,
   onBack,
   onChooseAba,
 }: {
-  planId: PaidPlanId;
+  planId: string;
   period: BillingPeriod;
   abaEnabled: boolean;
+  pricing: PricingView;
   contactTelegramUrl: string;
   contactMailtoUrl: string;
   onBack: () => void;
   onChooseAba: () => void;
 }) {
-  const amount = getCheckoutAmountUsd(planId, period);
-  const planLabel = getPlanDisplayName(planId);
+  const amount = pricing.checkoutUsd[period]?.[planId] ?? null;
+  const planLabel = planDisplayNameFrom(pricing.planNames, planId);
   const periodLabel = period === "annual" ? "Annual" : "Monthly";
 
   const optionClass =

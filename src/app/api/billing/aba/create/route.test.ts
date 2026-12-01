@@ -17,6 +17,13 @@ vi.mock("@/lib/control-plane/billing", () => ({
   createBillingPayment: vi.fn(),
 }));
 
+// Pricing comes from PRICING_JSON_URL in production; the route only needs a paid-plan amount here.
+vi.mock("@/lib/pricing-source", () => ({
+  getCheckoutAmountUsd: vi.fn(async (planId: string) =>
+    planId === "plus" || planId === "pro" ? 19 : null,
+  ),
+}));
+
 import { auth } from "@/auth";
 import { POST } from "@/app/api/billing/aba/create/route";
 import { createAbaCheckout } from "@/lib/billing/aba-payway";

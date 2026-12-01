@@ -5,7 +5,8 @@ import { createAbaCheckout } from "@/lib/billing/aba-payway";
 import { isAbaPaywayEnabled, getAbaPaywayConfig } from "@/lib/billing/config";
 import { ConsoleApiError } from "@/lib/console-api";
 import { createBillingPayment } from "@/lib/control-plane/billing";
-import { getCheckoutAmountUsd, type BillingPeriod } from "@/lib/pricing";
+import type { BillingPeriod } from "@/lib/pricing";
+import { getCheckoutAmountUsd } from "@/lib/pricing-source";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -29,14 +30,14 @@ export async function POST(request: Request) {
 
   const planId = (body.planId ?? "").trim().toLowerCase();
   const period = (body.period ?? "").trim().toLowerCase() as BillingPeriod;
-  if (planId !== "plus" && planId !== "pro") {
-    return NextResponse.json({ error: "Plan must be plus or pro" }, { status: 400 });
+  if (!planId) {
+    return NextResponse.json({ error: "Plan is required" }, { status: 400 });
   }
   if (period !== "monthly" && period !== "annual") {
     return NextResponse.json({ error: "Period must be monthly or annual" }, { status: 400 });
   }
 
-  const amountUsd = getCheckoutAmountUsd(planId, period);
+  const amountUsd = await getCheckoutAmountUsd(planId, period);
   if (amountUsd == null || amountUsd <= 0) {
     return NextResponse.json({ error: "Could not resolve plan price" }, { status: 400 });
   }

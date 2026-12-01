@@ -1,9 +1,9 @@
 import Link from "next/link";
 
 import { PricingCards } from "@/components/landing/PricingCards";
-import { pricingSectionIntro } from "@/lib/pricing";
+import type { PricingView } from "@/lib/pricing";
 
-export function PricingSection() {
+export function PricingSection({ pricing }: { pricing: PricingView }) {
   return (
     <section id="pricing" className="border-b border-border bg-surface-muted py-20">
       <div className="container mx-auto max-w-6xl px-6">
@@ -15,12 +15,12 @@ export function PricingSection() {
             Simple, transparent, predictable
           </h2>
           <p className="mt-4 text-neutral-600 dark:text-neutral-400">
-            {pricingSectionIntro}
+            {pricing.sectionIntro}
           </p>
         </div>
 
         <div className="mt-12">
-          <PricingCards compact showBillingToggle />
+          <PricingCards pricing={pricing} compact showBillingToggle />
         </div>
 
         <p className="mt-8 text-center text-sm text-neutral-500">

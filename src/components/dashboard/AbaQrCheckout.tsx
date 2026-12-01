@@ -20,7 +20,7 @@ type CheckoutPayload = {
 };
 
 type AbaQrCheckoutProps = {
-  planId: "plus" | "pro";
+  planId: string;
   period: BillingPeriod;
   contactTelegramUrl: string;
   onClose: () => void;

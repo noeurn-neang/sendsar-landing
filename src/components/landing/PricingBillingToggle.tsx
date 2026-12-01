@@ -1,21 +1,15 @@
 "use client";
 
-import type { BillingPeriod } from "@/lib/pricing";
-import {
-  billingPeriodOrder,
-  billingPeriods,
-  getBillingActiveNote,
-  getBillingDiscountBadge,
-  getBillingMonthlyHint,
-  getBillingPromoHeadline,
-} from "@/lib/pricing";
+import { billingPeriodOrder, type BillingPeriod, type PricingView } from "@/lib/pricing";
 
 export function PricingBillingToggle({
   value,
   onChange,
+  toggle,
 }: {
   value: BillingPeriod;
   onChange: (period: BillingPeriod) => void;
+  toggle: PricingView["toggle"];
 }) {
   const isMonthly = value === "monthly";
 
@@ -28,7 +22,7 @@ export function PricingBillingToggle({
             : "border-[#0096c8]/25 bg-[#0096c8]/10 text-[#0096c8] dark:border-[#0096c8]/30 dark:text-[#38bdf8]"
         }`}
       >
-        {isMonthly ? getBillingMonthlyHint() : getBillingPromoHeadline()}
+        {toggle[value].hint}
       </p>
 
       <div
@@ -38,8 +32,7 @@ export function PricingBillingToggle({
       >
         {billingPeriodOrder.map((billingPeriod) => {
           const active = value === billingPeriod;
-          const label = billingPeriods[billingPeriod].label;
-          const discountBadge = getBillingDiscountBadge(billingPeriod);
+          const { label, discountBadge } = toggle[billingPeriod];
 
           return (
             <button
@@ -73,11 +66,15 @@ export function PricingBillingToggle({
       </div>
 
       <p className="min-h-[2rem] max-w-md text-center text-xs sm:text-sm leading-snug">
-        {isMonthly ? (
-          <span className="text-slate-500 dark:text-slate-400">Prices below are billed monthly.</span>
-        ) : getBillingActiveNote(value) ? (
-          <span className="font-medium text-[#0096c8] dark:text-[#38bdf8]">
-            {getBillingActiveNote(value)}
+        {toggle[value].activeNote ? (
+          <span
+            className={
+              isMonthly
+                ? "text-slate-500 dark:text-slate-400"
+                : "font-medium text-[#0096c8] dark:text-[#38bdf8]"
+            }
+          >
+            {toggle[value].activeNote}
           </span>
         ) : null}
       </p>

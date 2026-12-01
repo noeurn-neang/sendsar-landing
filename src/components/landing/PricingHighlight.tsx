@@ -1,95 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { PricingBillingToggle } from "@/components/landing/PricingBillingToggle";
-import {
-  defaultBillingPeriod,
-  getPricingTiers,
-  type BillingPeriod,
-} from "@/lib/pricing";
-import { siteConfig } from "@/lib/site";
+import type { BillingPeriod, PricingView } from "@/lib/pricing";
 
-const highlightPlanDetails: Record<
-  string,
-  {
-    description: string;
-    features: string[];
-    ctaLabel: string;
-    ctaHref: string;
-    isExternal: boolean;
-    badge?: string;
-  }
-> = {
-  free: {
-    description: "For hackathons, prototypes, and MVPs.",
-    features: [
-      "Up to 200 monthly active chatters",
-      "2,500 messages / mo (3-day history)",
-      "30 min voice & 15 min video calls",
-      "Angular & Flutter drop-in UI Kits",
-    ],
-    ctaLabel: "Start free",
-    ctaHref: "/start",
-    isExternal: false,
-  },
-  plus: {
-    badge: "Most popular",
-    description: "For startups and growing products ready to ship.",
-    features: [
-      "Up to 2,500 monthly active chatters",
-      "50,000 messages / mo (1-year history)",
-      "240 min voice & 120 min video calls",
-      "Call recording & custom webhook events",
-    ],
-    ctaLabel: "Start with Plus",
-    ctaHref: siteConfig.contactTelegram,
-    isExternal: true,
-  },
-  pro: {
-    description: "For high-traffic platforms, marketplaces, and scale.",
-    features: [
-      "Up to 15,000 monthly active chatters",
-      "500,000 messages / mo (3-year history)",
-      "480 min voice & 240 min video calls",
-      "Priority routing & Enterprise volume tiers",
-    ],
-    ctaLabel: "Start with Pro",
-    ctaHref: siteConfig.contactTelegram,
-    isExternal: true,
-  },
-};
+function gridColumns(count: number): string {
+  if (count <= 1) return "md:grid-cols-1";
+  if (count === 2) return "md:grid-cols-2";
+  if (count === 3) return "md:grid-cols-3";
+  return "md:grid-cols-2 xl:grid-cols-4";
+}
 
-export function PricingHighlight() {
-  const [period, setPeriod] = useState<BillingPeriod>(defaultBillingPeriod);
-  const tiers = useMemo(() => getPricingTiers(period), [period]);
-
-  const plans = useMemo(() => {
-    return ["free", "plus", "pro"]
-      .filter((id) => tiers.some((t) => t.id === id))
-      .map((id) => {
-      const tier = tiers.find((t) => t.id === id);
-      const details = highlightPlanDetails[id];
-      return {
-        id,
-        name: tier?.name ?? id,
-        badge: details.badge ?? tier?.badge,
-        price: tier?.price ?? "$0",
-        priceSuffix: tier?.priceSuffix ?? "/month",
-        compareAt: tier?.compareAt,
-        savingsBadge: tier?.savingsBadge,
-        billingSubtext: tier?.billingSubtext,
-        description: details.description,
-        features: details.features,
-        ctaLabel: details.ctaLabel,
-        ctaHref: details.ctaHref,
-        isExternal: details.isExternal,
-        highlighted: id === "plus",
-      };
-    });
-  }, [tiers]);
-
+export function PricingHighlight({ pricing }: { pricing: PricingView }) {
+  const [period, setPeriod] = useState<BillingPeriod>(pricing.defaultBillingPeriod);
+  const plans = pricing.tiers[period];
   const isAnnual = period === "annual";
 
   return (
@@ -104,32 +30,40 @@ export function PricingHighlight() {
         {/* Section Heading */}
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-100/80 px-3.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-            <span>Transparent Pricing</span>
+            <span>{pricing.copy.eyebrow}</span>
           </div>
 
           <h2 className="mt-4 text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl">
-            Simple, predictable pricing
+            {pricing.copy.headline}
           </h2>
 
           <p className="mt-3 text-base text-slate-600 dark:text-slate-300 sm:text-lg">
-            Pay for active chatters — not your total registered users. Voice and video included in every plan.
+            {pricing.copy.highlightIntro}
           </p>
         </div>
 
         {/* Billing Period Toggle (Monthly / Annual) */}
         <div className="relative z-20 mt-10 mb-12">
-          <PricingBillingToggle value={period} onChange={setPeriod} />
+          <PricingBillingToggle value={period} onChange={setPeriod} toggle={pricing.toggle} />
         </div>
 
-        {/* 3 Highlight Cards */}
-        <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8 items-stretch">
+        {/* One card per visible plan in the pricing document */}
+        <div
+          className={`mt-6 grid grid-cols-1 gap-6 lg:gap-8 items-stretch ${gridColumns(plans.length)}`}
+        >
           {plans.map((plan) => {
             const hasDiscount = isAnnual && Boolean(plan.savingsBadge && plan.compareAt);
             const billingNote = isAnnual
               ? plan.billingSubtext
               : plan.priceSuffix
-                ? "Billed monthly"
+                ? pricing.copy.billedMonthly
                 : null;
+            const isExternal = plan.ctaHref.startsWith("http") || plan.ctaHref.startsWith("mailto");
+            const ctaClassName = `block w-full rounded-xl py-2.5 text-center text-xs font-semibold transition ${
+              plan.highlighted
+                ? "btn-bd-primary text-white shadow-md shadow-[#0096c8]/20 hover:bg-[#007ba4]"
+                : "border border-slate-300/80 bg-white/80 text-slate-700 hover:border-slate-400 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
+            }`;
 
             return (
               <div
@@ -240,29 +174,18 @@ export function PricingHighlight() {
 
                 {/* Card CTA */}
                 <div className="mt-8 pt-4">
-                  {plan.isExternal ? (
+                  {isExternal ? (
                     <a
                       href={plan.ctaHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`block w-full rounded-xl py-2.5 text-center text-xs font-semibold transition ${
-                        plan.highlighted
-                          ? "btn-bd-primary text-white shadow-md shadow-[#0096c8]/20 hover:bg-[#007ba4]"
-                          : "border border-slate-300/80 bg-white/80 text-slate-700 hover:border-slate-400 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
-                      }`}
+                      target={plan.ctaHref.startsWith("mailto") ? undefined : "_blank"}
+                      rel={plan.ctaHref.startsWith("mailto") ? undefined : "noopener noreferrer"}
+                      className={ctaClassName}
                     >
-                      {plan.ctaLabel}
+                      {plan.cta}
                     </a>
                   ) : (
-                    <Link
-                      href={plan.ctaHref}
-                      className={`block w-full rounded-xl py-2.5 text-center text-xs font-semibold transition ${
-                        plan.highlighted
-                          ? "btn-bd-primary text-white shadow-md shadow-[#0096c8]/20 hover:bg-[#007ba4]"
-                          : "border border-slate-300/80 bg-white/80 text-slate-700 hover:border-slate-400 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white"
-                      }`}
-                    >
-                      {plan.ctaLabel}
+                    <Link href={plan.ctaHref} className={ctaClassName}>
+                      {plan.cta}
                     </Link>
                   )}
                 </div>

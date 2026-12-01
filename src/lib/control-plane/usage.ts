@@ -8,7 +8,8 @@ import {
   currentPeriodLabel,
   formatStorageGB,
 } from "@/lib/dashboard/format";
-import { getPlanUsageLimits } from "@/lib/pricing";
+import type { PlanUsageLimits } from "@/lib/pricing";
+import { getPlanUsageLimits } from "@/lib/pricing-source";
 
 export type UsageMeter = {
   used: number;
@@ -65,7 +66,7 @@ async function fetchTenantUsageSnapshot(
   input: GetTenantUsageOptions,
 ): Promise<TenantUsageSnapshot> {
   const includeSeries = Boolean(input.includeSeries);
-  const limits = getPlanUsageLimits(input.planId);
+  const limits = await getPlanUsageLimits(input.planId);
   const raw = await consoleFetchSoft<ConsoleUsageRaw>(
     `/v1/console/tenants/${input.tenantId}/usage`,
     {
@@ -113,7 +114,7 @@ async function fetchTenantUsageSnapshot(
 }
 
 function unavailableUsageSnapshot(
-  limits: ReturnType<typeof getPlanUsageLimits>,
+  limits: PlanUsageLimits,
 ): TenantUsageSnapshot {
   return {
     periodLabel: currentPeriodLabel(),
