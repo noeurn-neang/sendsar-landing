@@ -50,13 +50,15 @@ code change.
 
 | What | JSON field |
 |------|-----------|
-| Plans shown, order, names, prices, features, CTAs | `plans[]` (`name`, `price.monthly`, `price.display`, `builtFor`, `cta`, `highlighted`, `badge`, `hidden`, `salesHighlights`, limits under `activeChatters`, `chat`, `storage`, `calls`) |
-| Annual discount | `billingPeriods.annual.discount` (annual price = monthly × 12 × (1 − discount), unless `plans[].price.annual` is set) |
+| Plans shown, order, names, prices, features, CTAs | `plans[]` (`name`, `tag`, `subPriceNote`, `price.monthly`, `price.display`, `builtFor`, `cta`, `highlighted`, `badge`, `hidden`, `excludedFeatures`, `salesHighlights`, `sdks`, `supportChannel`, limits under `activeChatters`, `chat`, `storage`, `calls`) |
+| Optional modular call add-ons (Voice Call, Video Call, etc.) | `addons[]` (`key`, `name`, `description`, `icon`, `color`, `plans.<planId>.monthly`, `plans.<planId>.annualMonthly`, `plans.<planId>.note`, `plans.<planId>.packSummary`). Omit `addons` to use built-in Voice & Video defaults; set `addons: []` to hide add-ons. |
+| Annual discount | `billingPeriods.annual.discount` (annual base price = monthly × 12 × (1 − discount), unless `plans[].price.annual` is set; add-on annual monthly-equivalent = monthly × (1 − discount), unless `annualMonthly` is set) |
 | Default billing period | `display.defaultBillingPeriod` (`monthly` or `annual`) |
 | Plan that sets the SEO "high price" | `display.schemaHighPricePlanId` |
 | Currency | `currency` |
 | FAQs | `faqs[]` |
 | Homepage heading, eyebrow, intro | `display.pricingEyebrow`, `display.pricingHeadline`, `display.pricingHighlightIntro` |
+| Add-ons & comparison copy | `display.addonsTitle`, `display.addonsSubtitle`, `display.addonsEligibleNote`, `display.comparisonTitle`, `display.participantMinutesNote` |
 | Monthly-billing note under the toggle | `display.monthlyBillingNote` |
 | "Billed monthly" label on cards | `display.billedMonthlyLabel` |
 
@@ -64,13 +66,14 @@ Notes:
 - A plan with `hidden: true` is not shown. A plan with a numeric `price.monthly` above
   zero can be bought (ABA checkout and plan picker). Plans with only `price.display`
   (for example "Custom") show a contact link.
-- The "Plus or Pro" text in the upgrade message comes from the purchasable plan names,
+- The "Pro or Scale" text in the upgrade message comes from the purchasable plan names,
   so it updates with the plans.
-- `{plusYearlySavings}` and `{proYearlySavings}` placeholders in copy are filled from
-  the plans with IDs `plus` and `pro`. If those IDs change, update the copy or the
-  lookup in `getGlobalTemplateVars` (`src/lib/pricing.ts`).
-- The new `display` copy keys are optional. Missing keys use the built-in wording
-  from `src/lib/pricing.ts`.
+- `{<planId>YearlySavings}` placeholders in copy (such as `{proYearlySavings}` and
+  `{scaleYearlySavings}`) are filled dynamically for every plan in `plans[]`.
+- Optional `display`, `addons`, and plan comparison fields fall back to built-in wording
+  from `src/lib/pricing.ts` when omitted from an older R2 document.
+- See `src/test-fixtures/pricing.fixture.json` for a complete v1.9.0 R2 JSON example
+  including `voice` and `video` call add-ons.
 
 ## Local development
 

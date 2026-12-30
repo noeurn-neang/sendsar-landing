@@ -9,15 +9,48 @@ export type PricingPrice = {
   display?: string;
 };
 
+export type PricingAddonIcon = "phone" | "video" | "sparkles";
+export type PricingAddonColor = "brand" | "indigo" | "violet" | "emerald";
+
+export type PricingAddonPlanOffer = {
+  /** Monthly add-on price in currency units (e.g. 15, 29). Null/0 means unavailable on this plan. */
+  monthly: number | null;
+  /** Optional explicit annual monthly-equivalent price. Defaults to monthly * (1 - annual.discount). */
+  annualMonthly?: number | null;
+  /** Allowance note shown on the add-on card and plan card, e.g. "+5,000 voice mins/mo". */
+  note?: string;
+  /** Concise allowance summary for the comparison table, e.g. "+5,000 mins". */
+  packSummary?: string;
+};
+
+export type PricingAddon = {
+  key: string;
+  name: string;
+  description: string;
+  icon?: PricingAddonIcon | string;
+  color?: PricingAddonColor;
+  /** Per-plan pricing and allowance offers keyed by plan id (e.g. "pro", "scale"). */
+  plans: Record<string, PricingAddonPlanOffer | null>;
+};
+
 export type PricingPlan = {
   id: string;
   name: string;
+  /** Short category pill shown next to the plan name (e.g. "Chat Only", "Growth", "Platform"). */
+  tag?: string;
   builtFor: string;
+  /** Optional short line below the price on free/custom plans (e.g. "Core chat only · No credit card required"). */
+  subPriceNote?: string;
   highlighted?: boolean;
   badge?: string | null;
   hidden?: boolean;
   infra?: string;
   salesHighlights?: string[];
+  /** Optional list of excluded capabilities rendered with muted X icons (e.g. on Free). */
+  excludedFeatures?: string[];
+  /** Optional comparison table values for SDKs & Support section. */
+  sdks?: string;
+  supportChannel?: string;
   internalNote?: string;
   price: PricingPrice;
   cta?: { label: string; channel: string };
@@ -44,7 +77,8 @@ export type PricingPlan = {
     voiceCallPricePerMin?: number | string | null;
     videoCallPricePerMin?: number | string | null;
     recordingPricePerMin?: number | null;
-    recordingAvailable: boolean;
+    maxParticipantsPerRoom?: number | null;
+    recordingAvailable?: boolean;
     recordingRetentionDays?: number | null;
     recordingRetentionDisplay?: string;
     recordingDisplay?: string;
@@ -70,10 +104,10 @@ export type PricingData = {
     activeChattersLabel: string;
     concurrentConnectionsLabel: string;
     messageOverageLabel: string;
-    recordingRetentionLabel: string;
+    recordingRetentionLabel?: string;
     voiceCallLabel: string;
-    videoCallLabel: string;
-    recordingLabel: string;
+    videoCallLabel?: string;
+    recordingLabel?: string;
     priceLabels: {
       monthSuffix: string;
       monthCompare: string;
@@ -90,6 +124,10 @@ export type PricingData = {
     pricingHighlightIntro?: string;
     monthlyBillingNote?: string;
     billedMonthlyLabel?: string;
+    addonsTitle?: string;
+    addonsSubtitle?: string;
+    addonsEligibleNote?: string;
+    participantMinutesNote?: string;
     chatLines: {
       messages: string;
       messageOverage: string;
@@ -103,13 +141,13 @@ export type PricingData = {
     };
     callLines: {
       voiceIncluded: string;
-      videoIncluded: string;
-      recordingIncluded: string;
+      videoIncluded?: string;
+      recordingIncluded?: string;
       noVoiceCall: string;
-      noVideoCall: string;
+      noVideoCall?: string;
       voiceUnlimited: string;
-      videoUnlimited: string;
-      noRecording: string;
+      videoUnlimited?: string;
+      noRecording?: string;
       callsPauseAfterIncluded: string;
     };
   };
@@ -129,6 +167,8 @@ export type PricingData = {
       billingSubtext: string;
     };
   };
+  /** Optional modular add-ons (e.g. Voice Call, Video Call). Omit to use built-in call add-on defaults, or pass [] to disable. */
+  addons?: PricingAddon[];
   plans: PricingPlan[];
   faqs: { question: string; answer: string }[];
 };
