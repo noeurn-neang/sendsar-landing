@@ -35,6 +35,7 @@ export default async function DashboardBillingPage({ searchParams }: BillingPage
   const brief = await getTenantBrief(session.user.accountId, session.user.tenantId);
   const planId =
     (brief?.plan ?? session.user.plan ?? "free").trim().toLowerCase() || "free";
+  const activeAddons = brief?.addons ?? [];
   const planName = await getPlanDisplayName(planId);
   const pricing = await getPricingView();
   const tenantId = session.user.tenantId;
@@ -44,6 +45,7 @@ export default async function DashboardBillingPage({ searchParams }: BillingPage
     accountId: session.user.accountId,
     tenantId,
     planId,
+    activeAddons,
   });
 
   const meters = [
@@ -92,6 +94,7 @@ export default async function DashboardBillingPage({ searchParams }: BillingPage
         <BillingPanel
           planId={planId}
           planName={planName}
+          activeAddons={activeAddons}
           tenantId={tenantId}
           slug={slug}
           abaEnabled={abaEnabled}

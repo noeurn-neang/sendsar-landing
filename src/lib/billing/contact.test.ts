@@ -39,4 +39,31 @@ describe("buildUpgradeMailto", () => {
     expect(decodeURIComponent(href)).toContain("Desired plan: Pro (annual)");
     expect(decodeURIComponent(href)).toContain("Tenant ID: ten_1");
   });
+
+  it("includes selected call add-ons in Telegram and email links", () => {
+    const tg = buildUpgradeTelegramUrl({
+      tenantId: "ten_1",
+      slug: "acme",
+      currentPlan: "Pro",
+      desiredPlan: "Pro",
+      period: "annual",
+      addons: ["Voice Call", "Video Call"],
+      purchaseKind: "addon",
+    });
+    const text = decodeURIComponent(new URL(tg).searchParams.get("text") ?? "");
+    expect(text).toContain("add call add-ons");
+    expect(text).toContain("Call add-ons: Voice Call, Video Call");
+
+    const mailto = buildUpgradeMailto({
+      tenantId: "ten_1",
+      slug: "acme",
+      currentPlan: "Pro",
+      desiredPlan: "Pro",
+      period: "monthly",
+      addons: ["Video Call"],
+      purchaseKind: "addon",
+    });
+    expect(decodeURIComponent(mailto)).toContain("Call add-ons: Video Call");
+    expect(decodeURIComponent(mailto)).toContain("Sendsar call add-on request");
+  });
 });

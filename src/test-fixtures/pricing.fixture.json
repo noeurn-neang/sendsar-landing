@@ -77,11 +77,13 @@
       "plans": {
         "pro": {
           "monthly": 15,
+          "includedMinutesPerMonth": 5000,
           "note": "+5,000 voice mins/mo",
           "packSummary": "+5,000 mins"
         },
         "scale": {
           "monthly": 49,
+          "includedMinutesPerMonth": 20000,
           "note": "+20,000 voice mins/mo",
           "packSummary": "+20,000 mins"
         }
@@ -96,11 +98,13 @@
       "plans": {
         "pro": {
           "monthly": 29,
+          "includedMinutesPerMonth": 2000,
           "note": "+2,000 video mins/mo",
           "packSummary": "+2,000 mins"
         },
         "scale": {
           "monthly": 79,
+          "includedMinutesPerMonth": 10000,
           "note": "+10,000 video mins/mo",
           "packSummary": "+10,000 mins"
         }

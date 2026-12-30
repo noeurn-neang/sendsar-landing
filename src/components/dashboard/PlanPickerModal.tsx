@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { AbaQrCheckout } from "@/components/dashboard/AbaQrCheckout";
+import { AddonIcon } from "@/components/landing/PricingAddonPicker";
 import {
   PricingCards,
   pricingCtaClassName,
@@ -13,49 +14,75 @@ import {
   buildUpgradeTelegramUrl,
 } from "@/lib/billing/contact";
 import {
+  formatCleanPrice,
+  normalizeAddonKeys,
   planDisplayNameFrom,
+  roundMoney,
   type BillingPeriod,
   type PricingView,
+  type PurchaseKind,
 } from "@/lib/pricing";
 
 type PlanPickerModalProps = {
   open: boolean;
   onClose: () => void;
   currentPlanId: string;
+  activeAddons: string[];
   tenantId: string;
   slug: string | null;
   planName: string;
   abaEnabled: boolean;
   pricing: PricingView;
+  /** Optional initial mode: "addons" focuses on adding call add-ons to the current paid plan. */
+  initialFocus?: "plans" | "addons";
+};
+
+type CheckoutSelection = {
+  planId: string;
+  period: BillingPeriod;
+  addons: string[];
+  purchaseKind: PurchaseKind;
 };
 
 type Step =
   | { kind: "plans" }
-  | { kind: "pay"; planId: string; period: BillingPeriod }
-  | { kind: "aba"; planId: string; period: BillingPeriod };
+  | ({ kind: "pay" } & CheckoutSelection)
+  | ({ kind: "aba" } & CheckoutSelection);
 
 export function PlanPickerModal({
   open,
   onClose,
   currentPlanId,
+  activeAddons,
   tenantId,
   slug,
   planName,
   abaEnabled,
   pricing,
+  initialFocus = "plans",
 }: PlanPickerModalProps) {
   const defaultPeriod = pricing.defaultBillingPeriod;
+  const normalizedActiveAddons = normalizeAddonKeys(activeAddons);
   const [period, setPeriod] = useState<BillingPeriod>(defaultPeriod);
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
   const [step, setStep] = useState<Step>({ kind: "plans" });
 
+  function handleClose() {
+    setStep({ kind: "plans" });
+    setPeriod(defaultPeriod);
+    setSelectedAddons([]);
+    onClose();
+  }
+
   useEffect(() => {
-    if (!open) {
-      setStep({ kind: "plans" });
-      setPeriod(defaultPeriod);
-      return;
-    }
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        setStep({ kind: "plans" });
+        setPeriod(defaultPeriod);
+        setSelectedAddons([]);
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -64,21 +91,102 @@ export function PlanPickerModal({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose, defaultPeriod]);
+  }, [open, defaultPeriod, onClose]);
 
   if (!open) return null;
 
-  const contactFor = (desiredPlan?: string, desiredPeriod?: string) =>
+  const isAddonActive = (key: string) => normalizedActiveAddons.includes(key);
+
+  function toggleAddon(key: string) {
+    if (isAddonActive(key)) return;
+    setSelectedAddons((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }
+
+  function eligibleSelectedAddonsFor(planId: string): string[] {
+    const planOffers = pricing.addonCheckoutUsd[period]?.[planId] ?? {};
+    return normalizeAddonKeys(selectedAddons).filter(
+      (key) => !isAddonActive(key) && typeof planOffers[key] === "number",
+    );
+  }
+
+  function addonNamesFor(keys: string[]): string[] {
+    return keys.map((key) => pricing.addons.find((a) => a.key === key)?.name ?? key);
+  }
+
+  function computeCheckoutUsd(selection: CheckoutSelection): {
+    baseUsd: number;
+    items: Array<{ key: string; name: string; amountUsd: number }>;
+    totalUsd: number | null;
+  } {
+    const basePlanUsd = pricing.checkoutUsd[selection.period]?.[selection.planId] ?? null;
+    if (basePlanUsd == null) {
+      return { baseUsd: 0, items: [], totalUsd: null };
+    }
+    const baseUsd = selection.purchaseKind === "addon" ? 0 : basePlanUsd;
+    const offers = pricing.addonCheckoutUsd[selection.period]?.[selection.planId] ?? {};
+    const items = selection.addons
+      .map((key) => {
+        const amountUsd = offers[key];
+        if (typeof amountUsd !== "number") return null;
+        const name = pricing.addons.find((a) => a.key === key)?.name ?? key;
+        return { key, name, amountUsd };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    const addonsSum = items.reduce((sum, item) => sum + item.amountUsd, 0);
+    const totalUsd = roundMoney(baseUsd + addonsSum);
+    return { baseUsd, items, totalUsd: totalUsd > 0 ? totalUsd : null };
+  }
+
+  const contactFor = (
+    desiredPlan?: string,
+    desiredPeriod?: string,
+    addons?: string[],
+    purchaseKind?: PurchaseKind,
+  ) =>
     buildUpgradeTelegramUrl({
       tenantId,
       slug,
       currentPlan: planName,
       desiredPlan,
       period: desiredPeriod,
+      addons: addons && addons.length > 0 ? addonNamesFor(addons) : undefined,
+      purchaseKind,
     });
 
   function renderCta({ tier, period: selectedPeriod, isCurrent }: PricingCtaContext) {
+    const basePlanUsd = pricing.checkoutUsd[selectedPeriod]?.[tier.id] ?? null;
+    const addonsForTier = eligibleSelectedAddonsFor(tier.id);
+    const tierAddonOffers = pricing.addonCheckoutUsd[selectedPeriod]?.[tier.id] ?? {};
+    const addonsOnlyUsd = roundMoney(
+      addonsForTier.reduce((sum, key) => sum + (tierAddonOffers[key] ?? 0), 0),
+    );
+
     if (isCurrent) {
+      // Allow existing paid subscribers to purchase newly toggled call add-ons by themselves!
+      if (basePlanUsd != null && addonsForTier.length > 0 && addonsOnlyUsd > 0) {
+        return (
+          <button
+            type="button"
+            className="block w-full cursor-pointer rounded-xl bg-[#0096c8] py-2.5 text-center text-xs font-semibold text-white shadow-md shadow-[#0096c8]/20 transition hover:bg-[#007ba4]"
+            onClick={() =>
+              setStep({
+                kind: "pay",
+                planId: tier.id,
+                period: selectedPeriod,
+                addons: addonsForTier,
+                purchaseKind: "addon",
+              })
+            }
+          >
+            Add {addonsForTier.length === 1 ? "call add-on" : "call add-ons"} (
+            {formatCleanPrice(addonsOnlyUsd, pricing.currency)})
+          </button>
+        );
+      }
+
       return (
         <span className={pricingCtaClassName(tier, true)} aria-disabled>
           Current plan
@@ -86,20 +194,28 @@ export function PlanPickerModal({
       );
     }
 
-    if (pricing.checkoutUsd[selectedPeriod]?.[tier.id] != null) {
+    if (basePlanUsd != null) {
+      const combinedUsd = roundMoney(basePlanUsd + addonsOnlyUsd);
+      const label =
+        addonsForTier.length > 0
+          ? `Choose + ${addonsForTier.length} ${addonsForTier.length === 1 ? "add-on" : "add-ons"} (${formatCleanPrice(combinedUsd, pricing.currency)})`
+          : "Choose";
+
       return (
         <button
           type="button"
-          className={pricingCtaClassName(tier)}
+          className={`${pricingCtaClassName(tier)} cursor-pointer`}
           onClick={() =>
             setStep({
               kind: "pay",
               planId: tier.id,
               period: selectedPeriod,
+              addons: addonsForTier,
+              purchaseKind: "plan",
             })
           }
         >
-          Choose
+          {label}
         </button>
       );
     }
@@ -124,19 +240,34 @@ export function PlanPickerModal({
     );
   }
 
+  const currentPlanIsPaid = pricing.checkoutUsd[period]?.[currentPlanId] != null;
+  const newAddonsForCurrentPlan = currentPlanIsPaid
+    ? eligibleSelectedAddonsFor(currentPlanId)
+    : [];
+  const currentAddonsTotalUsd = roundMoney(
+    newAddonsForCurrentPlan.reduce(
+      (sum, key) => sum + (pricing.addonCheckoutUsd[period]?.[currentPlanId]?.[key] ?? 0),
+      0,
+    ),
+  );
+
   const title =
     step.kind === "aba"
       ? "Checkout"
       : step.kind === "pay"
         ? "Payment method"
-        : "Choose a plan";
+        : initialFocus === "addons"
+          ? "Add call add-ons"
+          : "Choose a plan";
 
   const subtitle =
     step.kind === "aba"
       ? "Scan the KHQR to complete payment"
       : step.kind === "pay"
-        ? "How would you like to pay?"
-        : "Same plans as sendsar.com";
+        ? "Review your summary and choose how to pay"
+        : initialFocus === "addons"
+          ? `Select Voice or Video call add-ons for your ${planName} workspace, or switch plans below`
+          : "Same plans & call add-ons as sendsar.com";
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto p-4 sm:p-6">
@@ -144,7 +275,7 @@ export function PlanPickerModal({
         type="button"
         className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
         aria-label="Close plan picker"
-        onClick={onClose}
+        onClick={handleClose}
       />
       <div
         role="dialog"
@@ -186,11 +317,11 @@ export function PlanPickerModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className={
               step.kind === "aba"
-                ? "rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100"
-                : "rounded-lg border border-console-border bg-console-canvas px-3 py-1.5 text-sm font-semibold text-console-fg transition hover:border-brand/40"
+                ? "cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100"
+                : "cursor-pointer rounded-lg border border-console-border bg-console-canvas px-3 py-1.5 text-sm font-semibold text-console-fg transition hover:border-brand/40"
             }
           >
             Close
@@ -200,6 +331,118 @@ export function PlanPickerModal({
         <div className={step.kind === "aba" ? "px-4 pb-0 pt-4 sm:px-6" : "px-4 py-6 sm:px-6"}>
           {step.kind === "plans" ? (
             <div className="space-y-6">
+              {/* Optional Call Add-ons Selector inside Dashboard Plan Picker */}
+              {pricing.addons.length > 0 ? (
+                <div className="rounded-2xl border border-console-border bg-console-canvas/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-console-fg">
+                        Optional Call Add-ons
+                      </p>
+                      <p className="text-xs text-console-muted">
+                        {currentPlanIsPaid
+                          ? `Toggle Voice or Video add-ons to add them to ${planName} or bundle with an upgrade.`
+                          : "Toggle Voice or Video add-ons to bundle with Pro or Scale."}
+                      </p>
+                    </div>
+                    {newAddonsForCurrentPlan.length > 0 && currentAddonsTotalUsd > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStep({
+                            kind: "pay",
+                            planId: currentPlanId,
+                            period,
+                            addons: newAddonsForCurrentPlan,
+                            purchaseKind: "addon",
+                          })
+                        }
+                        className="console-btn-primary cursor-pointer text-xs"
+                      >
+                        Checkout add-ons ({formatCleanPrice(currentAddonsTotalUsd, pricing.currency)})
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {pricing.addons.map((addon) => {
+                      const alreadyActive = isAddonActive(addon.key);
+                      const isSelected = alreadyActive || selectedAddons.includes(addon.key);
+                      const currentOffer = addon.byPlan[currentPlanId];
+                      const displayMonthlyPrice = currentOffer
+                        ? period === "annual"
+                          ? currentOffer.annualMonthly
+                          : currentOffer.monthly
+                        : period === "annual"
+                          ? addon.fromAnnualMonthly
+                          : addon.fromMonthly;
+                      const priceLabel =
+                        displayMonthlyPrice != null
+                          ? currentOffer
+                            ? `+${formatCleanPrice(displayMonthlyPrice, pricing.currency)}/mo`
+                            : `from +${formatCleanPrice(displayMonthlyPrice, pricing.currency)}/mo`
+                          : null;
+
+                      return (
+                        <button
+                          key={addon.key}
+                          type="button"
+                          disabled={alreadyActive}
+                          aria-pressed={isSelected}
+                          onClick={() => toggleAddon(addon.key)}
+                          className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
+                            alreadyActive
+                              ? "cursor-default border-emerald-500/30 bg-emerald-500/5"
+                              : isSelected
+                                ? "cursor-pointer border-[#0096c8] bg-[#0096c8]/10 ring-1 ring-[#0096c8]/30"
+                                : "cursor-pointer border-console-border bg-console-panel hover:border-[#0096c8]/40"
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <span
+                              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                                alreadyActive
+                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                                  : isSelected
+                                    ? "bg-[#0096c8] text-white"
+                                    : "bg-console-track text-console-muted"
+                              }`}
+                            >
+                              <AddonIcon icon={addon.icon} className="h-4 w-4" />
+                            </span>
+                            <div>
+                              <p className="text-sm font-semibold text-console-fg">
+                                {addon.name}
+                              </p>
+                              {priceLabel ? (
+                                <p className="text-xs font-semibold tabular-nums text-[#007ba4] dark:text-[#38bdf8]">
+                                  {priceLabel}
+                                </p>
+                              ) : null}
+                              <p className="mt-1 text-xs text-console-muted">
+                                {currentOffer?.note || addon.description}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              alreadyActive
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : isSelected
+                                  ? "bg-[#0096c8] text-white"
+                                  : "border border-console-border bg-console-canvas text-console-fg"
+                            }`}
+                          >
+                            {alreadyActive ? "Active" : isSelected ? "✓ Selected" : "+ Add"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
               <PricingCards
                 pricing={pricing}
                 compact
@@ -209,10 +452,16 @@ export function PlanPickerModal({
                 currentPlanId={currentPlanId}
                 renderCta={renderCta}
               />
+
               <p className="text-center text-xs text-console-muted">
                 Prefer not to pay online?{" "}
                 <a
-                  href={contactFor()}
+                  href={contactFor(
+                    undefined,
+                    period,
+                    selectedAddons,
+                    currentPlanIsPaid && selectedAddons.length > 0 ? "addon" : "plan",
+                  )}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium text-brand hover:text-brand-strong"
@@ -226,6 +475,7 @@ export function PlanPickerModal({
                     slug,
                     currentPlan: planName,
                     defaultDesiredPlan: pricing.paidPlanNames,
+                    addons: selectedAddons.length > 0 ? addonNamesFor(selectedAddons) : undefined,
                   })}
                   className="font-medium text-brand hover:text-brand-strong"
                 >
@@ -238,13 +488,15 @@ export function PlanPickerModal({
 
           {step.kind === "pay" ? (
             <PaymentMethodStep
-              planId={step.planId}
-              period={step.period}
+              selection={step}
+              summary={computeCheckoutUsd(step)}
               abaEnabled={abaEnabled}
               pricing={pricing}
               contactTelegramUrl={contactFor(
                 planDisplayNameFrom(pricing.planNames, step.planId),
                 step.period,
+                step.addons,
+                step.purchaseKind,
               )}
               contactMailtoUrl={buildUpgradeMailto({
                 tenantId,
@@ -252,10 +504,18 @@ export function PlanPickerModal({
                 currentPlan: planName,
                 desiredPlan: planDisplayNameFrom(pricing.planNames, step.planId),
                 period: step.period,
+                addons: step.addons.length > 0 ? addonNamesFor(step.addons) : undefined,
+                purchaseKind: step.purchaseKind,
               })}
               onBack={() => setStep({ kind: "plans" })}
               onChooseAba={() =>
-                setStep({ kind: "aba", planId: step.planId, period: step.period })
+                setStep({
+                  kind: "aba",
+                  planId: step.planId,
+                  period: step.period,
+                  addons: step.addons,
+                  purchaseKind: step.purchaseKind,
+                })
               }
             />
           ) : null}
@@ -264,13 +524,23 @@ export function PlanPickerModal({
             <AbaQrCheckout
               planId={step.planId}
               period={step.period}
+              addons={step.addons}
+              purchaseKind={step.purchaseKind}
               contactTelegramUrl={contactFor(
                 planDisplayNameFrom(pricing.planNames, step.planId),
                 step.period,
+                step.addons,
+                step.purchaseKind,
               )}
-              onClose={onClose}
+              onClose={handleClose}
               onBack={() =>
-                setStep({ kind: "pay", planId: step.planId, period: step.period })
+                setStep({
+                  kind: "pay",
+                  planId: step.planId,
+                  period: step.period,
+                  addons: step.addons,
+                  purchaseKind: step.purchaseKind,
+                })
               }
             />
           ) : null}
@@ -324,8 +594,8 @@ function ChevronRightIcon({ className }: { className?: string }) {
 }
 
 function PaymentMethodStep({
-  planId,
-  period,
+  selection,
+  summary,
   abaEnabled,
   pricing,
   contactTelegramUrl,
@@ -333,8 +603,12 @@ function PaymentMethodStep({
   onBack,
   onChooseAba,
 }: {
-  planId: string;
-  period: BillingPeriod;
+  selection: CheckoutSelection;
+  summary: {
+    baseUsd: number;
+    items: Array<{ key: string; name: string; amountUsd: number }>;
+    totalUsd: number | null;
+  };
   abaEnabled: boolean;
   pricing: PricingView;
   contactTelegramUrl: string;
@@ -342,26 +616,47 @@ function PaymentMethodStep({
   onBack: () => void;
   onChooseAba: () => void;
 }) {
-  const amount = pricing.checkoutUsd[period]?.[planId] ?? null;
-  const planLabel = planDisplayNameFrom(pricing.planNames, planId);
-  const periodLabel = period === "annual" ? "Annual" : "Monthly";
+  const planLabel = planDisplayNameFrom(pricing.planNames, selection.planId);
+  const periodLabel = selection.period === "annual" ? "Annual" : "Monthly";
 
   const optionClass =
-    "group flex w-full items-center gap-3.5 rounded-2xl border border-console-border bg-console-panel px-3.5 py-3.5 text-left transition hover:border-brand/45 hover:bg-console-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40";
+    "group flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border border-console-border bg-console-panel px-3.5 py-3.5 text-left transition hover:border-brand/45 hover:bg-console-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40";
 
   return (
     <div className="mx-auto max-w-lg space-y-5">
-      <div className="rounded-xl border border-console-border bg-console-canvas px-4 py-3 text-sm">
-        <p className="font-medium text-console-fg">
-          {planLabel} · {periodLabel}
+      <div className="space-y-2 rounded-xl border border-console-border bg-console-canvas px-4 py-3.5 text-sm">
+        <p className="font-semibold text-console-fg">
+          {selection.purchaseKind === "addon"
+            ? `Call add-ons for ${planLabel} · ${periodLabel}`
+            : `${planLabel} · ${periodLabel}`}
         </p>
-        {amount != null ? (
-          <p className="mt-1 text-console-muted">
-            Total{" "}
-            <span className="font-semibold tabular-nums text-console-fg">
-              ${amount.toFixed(2)} USD
+
+        <div className="space-y-1 border-t border-console-border/70 pt-2 text-xs text-console-muted">
+          {selection.purchaseKind === "plan" ? (
+            <div className="flex items-center justify-between">
+              <span>{planLabel} base plan</span>
+              <span className="font-medium tabular-nums text-console-fg">
+                ${summary.baseUsd.toFixed(2)} USD
+              </span>
+            </div>
+          ) : null}
+          {summary.items.map((item) => (
+            <div key={item.key} className="flex items-center justify-between">
+              <span>{item.name} add-on</span>
+              <span className="font-medium tabular-nums text-console-fg">
+                +${item.amountUsd.toFixed(2)} USD
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {summary.totalUsd != null ? (
+          <div className="flex items-center justify-between border-t border-console-border pt-2 text-sm">
+            <span className="font-medium text-console-muted">Total due today</span>
+            <span className="font-bold tabular-nums text-console-fg">
+              ${summary.totalUsd.toFixed(2)} USD
             </span>
-          </p>
+          </div>
         ) : null}
       </div>
 
@@ -424,7 +719,7 @@ function PaymentMethodStep({
       </div>
 
       <div className="flex justify-center">
-        <button type="button" className="console-btn-secondary" onClick={onBack}>
+        <button type="button" className="console-btn-secondary cursor-pointer" onClick={onBack}>
           Back to plans
         </button>
       </div>

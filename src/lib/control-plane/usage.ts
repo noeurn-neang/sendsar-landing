@@ -8,7 +8,7 @@ import {
   currentPeriodLabel,
   formatStorageGB,
 } from "@/lib/dashboard/format";
-import type { PlanUsageLimits } from "@/lib/pricing";
+import { normalizeAddonKeys, type PlanUsageLimits } from "@/lib/pricing";
 import { getPlanUsageLimits } from "@/lib/pricing-source";
 
 export type UsageMeter = {
@@ -43,6 +43,7 @@ export type GetTenantUsageOptions = {
   accountId: string;
   tenantId: string;
   planId: string;
+  activeAddons?: readonly string[] | null;
   /** Daily series is expensive — only load on the Usage page. */
   includeSeries?: boolean;
 };
@@ -66,7 +67,7 @@ async function fetchTenantUsageSnapshot(
   input: GetTenantUsageOptions,
 ): Promise<TenantUsageSnapshot> {
   const includeSeries = Boolean(input.includeSeries);
-  const limits = await getPlanUsageLimits(input.planId);
+  const limits = await getPlanUsageLimits(input.planId, input.activeAddons);
   const raw = await consoleFetchSoft<ConsoleUsageRaw>(
     `/v1/console/tenants/${input.tenantId}/usage`,
     {
@@ -140,14 +141,16 @@ function unavailableUsageSnapshot(
 export const getTenantUsageSnapshot = cache(async (input: GetTenantUsageOptions) => {
   const includeSeries = Boolean(input.includeSeries);
   const periodKey = currentPeriodLabel();
+  const addonsKey = normalizeAddonKeys(input.activeAddons).join(",");
 
   return unstable_cache(
     () => fetchTenantUsageSnapshot({ ...input, includeSeries }),
     [
-      "tenant-usage-v5-console",
+      "tenant-usage-v6-console",
       input.accountId,
       input.tenantId,
       input.planId,
+      addonsKey,
       periodKey,
       includeSeries ? "series" : "summary",
     ],

@@ -30,12 +30,14 @@ export default async function DashboardOverviewPage() {
   const brief = await getTenantBrief(session.user.accountId, session.user.tenantId);
   const planId =
     (brief?.plan ?? session.user.plan ?? "free").trim().toLowerCase() || "free";
+  const activeAddons = brief?.addons ?? [];
   const planName = await getPlanDisplayName(planId);
   const [usage, lastWebhookTest] = await Promise.all([
     getTenantUsageSnapshot({
       accountId: session.user.accountId,
       tenantId: session.user.tenantId,
       planId,
+      activeAddons,
     }),
     getLastWebhookTest(session.user.accountId, session.user.tenantId),
   ]);

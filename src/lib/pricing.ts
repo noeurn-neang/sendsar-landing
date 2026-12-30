@@ -11,7 +11,21 @@ export type { PricingData };
 
 export type BillingPeriod = keyof PricingData["billingPeriods"];
 
+export type PurchaseKind = "plan" | "addon";
+
 export const billingPeriodOrder: BillingPeriod[] = ["monthly", "annual"];
+
+/** Normalizes, trims, lowercases, deduplicates, and sorts add-on keys deterministically. */
+export function normalizeAddonKeys(addons?: readonly string[] | null): string[] {
+  if (!Array.isArray(addons)) return [];
+  const unique = new Set<string>();
+  for (const raw of addons) {
+    if (typeof raw !== "string") continue;
+    const key = raw.trim().toLowerCase();
+    if (key) unique.add(key);
+  }
+  return Array.from(unique).sort();
+}
 
 type PlanPrice = PricingPlan["price"];
 
@@ -60,9 +74,26 @@ export type PricingAddonPlanView = {
   monthly: number;
   annualMonthly: number;
   annualTotal: number;
+  includedMinutesPerMonth: number;
   note: string;
   packSummary: string;
 };
+
+export type CheckoutResolution =
+  | {
+      ok: true;
+      planId: string;
+      period: BillingPeriod;
+      purchaseKind: PurchaseKind;
+      addons: string[];
+      baseAmountUsd: number;
+      addonsAmountUsd: number;
+      totalAmountUsd: number;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
 
 export type PricingAddonView = {
   key: string;
@@ -178,22 +209,26 @@ function buildFallbackCallAddons(visiblePlans: Plan[]): PricingAddon[] {
     if (id === "scale" || id === "business") {
       voicePlans[plan.id] = {
         monthly: 49,
+        includedMinutesPerMonth: 20000,
         note: "+20,000 voice mins/mo",
         packSummary: "+20,000 mins",
       };
       videoPlans[plan.id] = {
         monthly: 79,
+        includedMinutesPerMonth: 10000,
         note: "+10,000 video mins/mo",
         packSummary: "+10,000 mins",
       };
     } else if (id === "pro" || id === "plus") {
       voicePlans[plan.id] = {
         monthly: 15,
+        includedMinutesPerMonth: 5000,
         note: "+5,000 voice mins/mo",
         packSummary: "+5,000 mins",
       };
       videoPlans[plan.id] = {
         monthly: 29,
+        includedMinutesPerMonth: 2000,
         note: "+2,000 video mins/mo",
         packSummary: "+2,000 mins",
       };
@@ -423,6 +458,10 @@ export function buildPricing(pricingData: PricingData) {
           monthly,
           annualMonthly,
           annualTotal,
+          includedMinutesPerMonth:
+            offer.includedMinutesPerMonth != null && offer.includedMinutesPerMonth > 0
+              ? offer.includedMinutesPerMonth
+              : 0,
           note: offer.note ?? "",
           packSummary: offer.packSummary ?? offer.note ?? "",
         };
@@ -1076,26 +1115,112 @@ export function buildPricing(pricingData: PricingData) {
     a: renderTemplate(faq.answer, getGlobalTemplateVars()),
   }));
 
-  /** Checkout amount in USD for any plan with a positive price. Null if not purchasable. */
-  function getCheckoutAmountUsd(planId: string, period: BillingPeriod): number | null {
+  const addonByKey = Object.fromEntries(
+    addons.map((addon) => [addon.key.toLowerCase(), addon]),
+  ) as Record<string, PricingAddonView>;
+
+  /** Server-side checkout resolver for base plans, plan + add-on bundles, and add-on-only purchases. */
+  function resolveCheckout(input: {
+    planId: string;
+    period: BillingPeriod;
+    addons?: readonly string[] | null;
+    purchaseKind?: PurchaseKind;
+  }): CheckoutResolution {
+    const planId = input.planId.trim().toLowerCase();
+    const period = input.period;
+    const purchaseKind: PurchaseKind = input.purchaseKind === "addon" ? "addon" : "plan";
     const plan = planById[planId];
-    if (!plan) return null;
-    const amount = getPlanAmount(plan, period);
-    return amount != null && amount > 0 ? amount : null;
+
+    if (!plan) {
+      return { ok: false, error: "Could not resolve plan price" };
+    }
+
+    const basePlanPrice = getPlanAmount(plan, period);
+    if (basePlanPrice == null || basePlanPrice <= 0) {
+      return { ok: false, error: "Selected plan is not purchasable online" };
+    }
+
+    const requestedAddons = normalizeAddonKeys(input.addons);
+
+    if (purchaseKind === "addon" && requestedAddons.length === 0) {
+      return { ok: false, error: "Select at least one call add-on" };
+    }
+
+    let addonsAmountUsd = 0;
+    for (const key of requestedAddons) {
+      const addon = addonByKey[key];
+      if (!addon) {
+        return { ok: false, error: `Unknown add-on: ${key}` };
+      }
+      const offer = addon.byPlan[plan.id];
+      if (!offer) {
+        return { ok: false, error: `${addon.name} add-on is not available on ${plan.name}` };
+      }
+      addonsAmountUsd = roundMoney(
+        addonsAmountUsd + (period === "annual" ? offer.annualTotal : offer.monthly),
+      );
+    }
+
+    const baseAmountUsd = purchaseKind === "addon" ? 0 : roundMoney(basePlanPrice);
+    const totalAmountUsd = roundMoney(baseAmountUsd + addonsAmountUsd);
+    if (totalAmountUsd <= 0) {
+      return { ok: false, error: "Could not resolve checkout amount" };
+    }
+
+    return {
+      ok: true,
+      planId: plan.id,
+      period,
+      purchaseKind,
+      addons: requestedAddons,
+      baseAmountUsd,
+      addonsAmountUsd,
+      totalAmountUsd,
+    };
   }
 
-  function getPlanUsageLimits(planId: string): PlanUsageLimits {
-    const plan = planById[planId];
+  /** Checkout amount in USD for any plan (with optional add-ons). Null if invalid or not purchasable. */
+  function getCheckoutAmountUsd(
+    planId: string,
+    period: BillingPeriod,
+    selectedAddons?: readonly string[] | null,
+    options?: { purchaseKind?: PurchaseKind },
+  ): number | null {
+    const resolved = resolveCheckout({
+      planId,
+      period,
+      addons: selectedAddons,
+      purchaseKind: options?.purchaseKind,
+    });
+    return resolved.ok ? resolved.totalAmountUsd : null;
+  }
+
+  function getPlanUsageLimits(
+    planId: string,
+    activeAddons?: readonly string[] | null,
+  ): PlanUsageLimits {
+    const normalizedPlanId = planId.trim().toLowerCase();
+    const plan = planById[normalizedPlanId];
     if (!plan) {
       return { activeChatters: 0, messages: 0, storageGB: 0, voiceMinutes: 0, videoMinutes: 0 };
+    }
+
+    let voiceMinutes = plan.calls.includedVoiceCallMinutesPerMonth ?? 0;
+    let videoMinutes = plan.calls.includedVideoCallMinutesPerMonth ?? 0;
+
+    for (const key of normalizeAddonKeys(activeAddons)) {
+      const offer = addonByKey[key]?.byPlan[plan.id];
+      if (!offer || offer.includedMinutesPerMonth <= 0) continue;
+      if (key === "voice") voiceMinutes += offer.includedMinutesPerMonth;
+      if (key === "video") videoMinutes += offer.includedMinutesPerMonth;
     }
 
     return {
       activeChatters: plan.activeChatters.maxPerMonth ?? 0,
       messages: plan.chat.messagesIncludedPerMonth ?? 0,
       storageGB: plan.storage.includedGB ?? 0,
-      voiceMinutes: plan.calls.includedVoiceCallMinutesPerMonth ?? 0,
-      videoMinutes: plan.calls.includedVideoCallMinutesPerMonth ?? 0,
+      voiceMinutes,
+      videoMinutes,
     };
   }
 
@@ -1121,6 +1246,7 @@ export function buildPricing(pricingData: PricingData) {
     getBillingActiveNote,
     getBillingDiscountBadge,
     getSchemaHighPrice,
+    resolveCheckout,
     getCheckoutAmountUsd,
     getPlanUsageLimits,
     getPlanDisplayName: (planId: string) => planDisplayNameFrom(planDisplayNames, planId),
@@ -1174,6 +1300,8 @@ export type PricingView = {
   planNames: Record<string, string>;
   /** Checkout amount in USD for every plan with a positive price, keyed by period then plan id. */
   checkoutUsd: Record<BillingPeriod, Record<string, number | null>>;
+  /** Exact checkout USD charged for each add-on (monthly price on monthly, annual total on annual), keyed by period -> plan id -> addon key. */
+  addonCheckoutUsd: Record<BillingPeriod, Record<string, Record<string, number>>>;
 };
 
 export function buildPricingView(pricing: Pricing): PricingView {
@@ -1211,6 +1339,27 @@ export function buildPricingView(pricing: Pricing): PricingView {
     ]),
   ) as PricingView["checkoutUsd"];
 
+  const addonCheckoutUsd = Object.fromEntries(
+    periods.map((period) => [
+      period,
+      Object.fromEntries(
+        purchasable.map((planId) => [
+          planId,
+          Object.fromEntries(
+            pricing.addons
+              .filter((addon) => Boolean(addon.byPlan[planId]))
+              .map((addon) => [
+                addon.key,
+                period === "annual"
+                  ? addon.byPlan[planId].annualTotal
+                  : addon.byPlan[planId].monthly,
+              ]),
+          ),
+        ]),
+      ),
+    ]),
+  ) as PricingView["addonCheckoutUsd"];
+
   return {
     defaultBillingPeriod: pricing.defaultBillingPeriod,
     sectionIntro: pricing.sectionIntro,
@@ -1224,5 +1373,6 @@ export function buildPricingView(pricing: Pricing): PricingView {
     comparison: pricing.comparison,
     planNames: pricing.planDisplayNames,
     checkoutUsd,
+    addonCheckoutUsd,
   };
 }

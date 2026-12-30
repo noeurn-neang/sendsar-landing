@@ -7,6 +7,8 @@ import {
   completeBillingPayment,
   getBillingPayment,
 } from "@/lib/control-plane/billing";
+import { revalidateConsoleTags } from "@/lib/control-plane/revalidate";
+import { normalizeAddonKeys } from "@/lib/pricing";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -50,13 +52,17 @@ export async function POST(request: Request) {
   }
 
   if (payment.status === "paid") {
+    const addons = normalizeAddonKeys(payment.addons);
     console.info("[billing/aba/verify] already paid", {
       paymentId,
       plan: payment.plan,
+      ...(addons.length > 0 ? { addons } : {}),
     });
     return NextResponse.json({
       status: 1,
       plan: payment.plan,
+      ...(addons.length > 0 ? { addons } : {}),
+      ...(payment.purchaseKind === "addon" ? { purchaseKind: "addon" as const } : {}),
       redirect: "/dashboard/billing?upgraded=1",
     });
   }
@@ -117,14 +123,26 @@ export async function POST(request: Request) {
       paymentId,
       transactionRef: aba.transactionRef,
     });
+    const addons = normalizeAddonKeys(completed.addons ?? payment.addons);
+    const purchaseKind = completed.purchaseKind ?? payment.purchaseKind;
+
+    try {
+      revalidateConsoleTags(session.user.tenantId);
+    } catch {
+      // No Next.js request cache store in unit tests.
+    }
+
     console.info("[billing/aba/verify] complete success", {
       paymentId,
       plan: completed.plan,
+      ...(addons.length > 0 ? { addons } : {}),
       transactionRef: aba.transactionRef,
     });
     return NextResponse.json({
       status: 1,
       plan: completed.plan,
+      ...(addons.length > 0 ? { addons } : {}),
+      ...(purchaseKind === "addon" ? { purchaseKind: "addon" as const } : {}),
       redirect: "/dashboard/billing?upgraded=1",
     });
   } catch (err) {

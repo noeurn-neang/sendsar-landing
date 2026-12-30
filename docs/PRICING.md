@@ -73,7 +73,9 @@ Notes:
 - Optional `display`, `addons`, and plan comparison fields fall back to built-in wording
   from `src/lib/pricing.ts` when omitted from an older R2 document.
 - See `src/test-fixtures/pricing.fixture.json` for a complete v1.9.0 R2 JSON example
-  including `voice` and `video` call add-ons.
+  including `voice` and `video` call add-ons (`monthly` + `includedMinutesPerMonth`).
+- See `docs/CALL_ADDONS_GATEWAY_SPEC.md` for the `gateway-go` migration, Console API
+  contract, and LiveKit quota enforcement required for self-serve add-on checkout.
 
 ## Local development
 

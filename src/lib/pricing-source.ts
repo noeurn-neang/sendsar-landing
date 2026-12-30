@@ -6,8 +6,10 @@ import {
   buildPricing,
   buildPricingView,
   type BillingPeriod,
+  type CheckoutResolution,
   type Pricing,
   type PricingView,
+  type PurchaseKind,
 } from "@/lib/pricing";
 import type { PricingData } from "@/lib/pricing-types";
 
@@ -90,14 +92,29 @@ export async function getPlanDisplayName(planId: string): Promise<string> {
   return (await getPricing()).getPlanDisplayName(planId);
 }
 
-/** Server-side checkout amount in USD for Plus/Pro. Null if plan is not purchasable. */
+/** Server-side checkout resolver for plans, plan + add-on bundles, and add-on-only orders. */
+export async function resolveCheckout(input: {
+  planId: string;
+  period: BillingPeriod;
+  addons?: readonly string[] | null;
+  purchaseKind?: PurchaseKind;
+}): Promise<CheckoutResolution> {
+  return (await getPricing()).resolveCheckout(input);
+}
+
+/** Server-side checkout amount in USD for paid plans (with optional add-ons). Null if not purchasable. */
 export async function getCheckoutAmountUsd(
   planId: string,
   period: BillingPeriod,
+  addons?: readonly string[] | null,
+  options?: { purchaseKind?: PurchaseKind },
 ): Promise<number | null> {
-  return (await getPricing()).getCheckoutAmountUsd(planId, period);
+  return (await getPricing()).getCheckoutAmountUsd(planId, period, addons, options);
 }
 
-export async function getPlanUsageLimits(planId: string) {
-  return (await getPricing()).getPlanUsageLimits(planId);
+export async function getPlanUsageLimits(
+  planId: string,
+  activeAddons?: readonly string[] | null,
+) {
+  return (await getPricing()).getPlanUsageLimits(planId, activeAddons);
 }

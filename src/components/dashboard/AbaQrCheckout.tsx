@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 
 import { KhqrImage } from "@/components/dashboard/KhqrImage";
-import type { BillingPeriod } from "@/lib/pricing";
+import type { BillingPeriod, PurchaseKind } from "@/lib/pricing";
 
 type CheckoutPayload = {
   paymentId: string;
@@ -17,11 +17,15 @@ type CheckoutPayload = {
   pollInterval: number;
   planId: string;
   period: BillingPeriod;
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
 };
 
 type AbaQrCheckoutProps = {
   planId: string;
   period: BillingPeriod;
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
   contactTelegramUrl: string;
   onClose: () => void;
   onBack: () => void;
@@ -76,11 +80,14 @@ function CountdownRing({
 export function AbaQrCheckout({
   planId,
   period,
+  addons = [],
+  purchaseKind = "plan",
   contactTelegramUrl,
   onClose,
   onBack,
 }: AbaQrCheckoutProps) {
   const { update } = useSession();
+  const addonsKey = addons.join(",");
   const [checkout, setCheckout] = useState<CheckoutPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -88,47 +95,53 @@ export function AbaQrCheckout({
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [done, setDone] = useState(false);
   const stopRef = useRef(false);
-  const totalExpiresRef = useRef(180);
-
-  const startCheckout = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setDone(false);
-    setCheckout(null);
-    try {
-      const response = await fetch("/api/billing/aba/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ planId, period }),
-      });
-      const payload = (await response.json()) as CheckoutPayload & {
-        error?: string;
-        detail?: string;
-      };
-      if (!response.ok) {
-        if (payload.detail) {
-          console.error("[aba/create]", payload.detail);
-        }
-        throw new Error(payload.error ?? "Failed to create ABA QR");
-      }
-      setCheckout(payload);
-      totalExpiresRef.current = payload.expiresIn;
-      setSecondsLeft(payload.expiresIn);
-      setStatusText("Scan with mobile banking app that supports KHQR");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create ABA QR");
-    } finally {
-      setLoading(false);
-    }
-  }, [planId, period]);
 
   useEffect(() => {
     stopRef.current = false;
-    void startCheckout();
+    let cancelled = false;
+    const selectedAddons = addonsKey ? addonsKey.split(",") : [];
+
+    void (async () => {
+      try {
+        const response = await fetch("/api/billing/aba/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            planId,
+            period,
+            addons: selectedAddons,
+            purchaseKind,
+          }),
+        });
+        const payload = (await response.json()) as CheckoutPayload & {
+          error?: string;
+          detail?: string;
+        };
+        if (cancelled) return;
+        if (!response.ok) {
+          if (payload.detail) {
+            console.error("[aba/create]", payload.detail);
+          }
+          throw new Error(payload.error ?? "Failed to create ABA QR");
+        }
+        setCheckout(payload);
+        setSecondsLeft(payload.expiresIn);
+        setStatusText("Scan with mobile banking app that supports KHQR");
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Failed to create ABA QR");
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
     return () => {
+      cancelled = true;
       stopRef.current = true;
     };
-  }, [startCheckout]);
+  }, [planId, period, addonsKey, purchaseKind]);
 
   useEffect(() => {
     if (!checkout || done || error) return;
@@ -242,7 +255,7 @@ export function AbaQrCheckout({
           </h3>
         </div>
         {checkout && !error && !done ? (
-          <CountdownRing secondsLeft={secondsLeft} totalSeconds={totalExpiresRef.current} />
+          <CountdownRing secondsLeft={secondsLeft} totalSeconds={checkout.expiresIn} />
         ) : null}
       </div>
 

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { consoleFetch } from "@/lib/console-api";
+import type { PurchaseKind } from "@/lib/pricing";
 
 export type BillingPaymentRow = {
   id: string;
@@ -8,6 +9,8 @@ export type BillingPaymentRow = {
   accountId: string;
   plan: string;
   period: string;
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
   amountUsd: number;
   currency: string;
   status: string;
@@ -23,6 +26,8 @@ export type BillingPaymentRow = {
 export type CompleteBillingPaymentResult = {
   payment: BillingPaymentRow;
   plan: string;
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
 };
 
 export async function createBillingPayment(input: {
@@ -30,6 +35,8 @@ export async function createBillingPayment(input: {
   tenantId: string;
   plan: string;
   period: string;
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
   amountUsd: number;
   currency?: string;
   clientId: string;
@@ -45,6 +52,8 @@ export async function createBillingPayment(input: {
         accountId: input.accountId,
         plan: input.plan,
         period: input.period,
+        addons: input.addons ?? [],
+        purchaseKind: input.purchaseKind ?? "plan",
         amountUsd: input.amountUsd,
         currency: input.currency ?? "USD",
         clientId: input.clientId,

@@ -105,14 +105,18 @@ export async function markKeysRevealed(accountId: string): Promise<void> {
   });
 }
 
-export async function getTenantBrief(
-  accountId: string,
-  tenantId: string,
-): Promise<{
+export type TenantBrief = {
   name: string;
   slug: string | null;
   plan: string;
-} | null> {
+  /** Active call add-on keys returned by gateway-go (e.g. ["voice", "video"]). */
+  addons?: string[];
+};
+
+export async function getTenantBrief(
+  accountId: string,
+  tenantId: string,
+): Promise<TenantBrief | null> {
   return consoleFetch(`/v1/console/tenants/${tenantId}/brief`, {
     allowEmpty: true,
     query: { accountId },

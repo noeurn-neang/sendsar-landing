@@ -17,6 +17,8 @@ export type PricingAddonPlanOffer = {
   monthly: number | null;
   /** Optional explicit annual monthly-equivalent price. Defaults to monthly * (1 - annual.discount). */
   annualMonthly?: number | null;
+  /** Monthly participant-minutes (or quota units) added when this add-on is active. */
+  includedMinutesPerMonth?: number | null;
   /** Allowance note shown on the add-on card and plan card, e.g. "+5,000 voice mins/mo". */
   note?: string;
   /** Concise allowance summary for the comparison table, e.g. "+5,000 mins". */

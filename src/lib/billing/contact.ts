@@ -1,3 +1,4 @@
+import type { PurchaseKind } from "@/lib/pricing";
 import { siteConfig } from "@/lib/site";
 
 export function buildUpgradeTelegramUrl(input: {
@@ -6,9 +7,15 @@ export function buildUpgradeTelegramUrl(input: {
   currentPlan: string;
   desiredPlan?: string;
   period?: string;
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
 }): string {
+  const heading =
+    input.purchaseKind === "addon"
+      ? "Hi Sendsar — I'd like to add call add-ons to my workspace."
+      : "Hi Sendsar — I'd like to upgrade my workspace.";
   const lines = [
-    "Hi Sendsar — I'd like to upgrade my workspace.",
+    heading,
     "",
     `Tenant ID: ${input.tenantId}`,
     `Slug: ${input.slug ?? "n/a"}`,
@@ -16,6 +23,9 @@ export function buildUpgradeTelegramUrl(input: {
   ];
   if (input.desiredPlan) {
     lines.push(`Desired plan: ${input.desiredPlan}`);
+  }
+  if (input.addons && input.addons.length > 0) {
+    lines.push(`Call add-ons: ${input.addons.join(", ")}`);
   }
   if (input.period) {
     lines.push(`Period: ${input.period}`);
@@ -32,17 +42,29 @@ export function buildUpgradeMailto(input: {
   currentPlan: string;
   desiredPlan?: string;
   period?: string;
-  /** Shown as the requested plan when none is chosen, e.g. "Plus or Pro". */
+  addons?: string[];
+  purchaseKind?: PurchaseKind;
+  /** Shown as the requested plan when none is chosen, e.g. "Pro or Scale". */
   defaultDesiredPlan?: string;
 }): string {
   const subject = encodeURIComponent(
-    `Sendsar upgrade request — ${input.slug ?? input.tenantId}`,
+    input.purchaseKind === "addon"
+      ? `Sendsar call add-on request — ${input.slug ?? input.tenantId}`
+      : `Sendsar upgrade request — ${input.slug ?? input.tenantId}`,
   );
   const desired = input.desiredPlan
     ? `${input.desiredPlan}${input.period ? ` (${input.period})` : ""}`
     : (input.defaultDesiredPlan ?? "a paid plan");
+  const addonsLine =
+    input.addons && input.addons.length > 0
+      ? `\nCall add-ons: ${input.addons.join(", ")}`
+      : "";
+  const intro =
+    input.purchaseKind === "addon"
+      ? "I'd like to add call add-ons to my workspace."
+      : "I'd like to upgrade my workspace.";
   const body = encodeURIComponent(
-    `Hi Sendsar team,\n\nI'd like to upgrade my workspace.\n\nTenant ID: ${input.tenantId}\nSlug: ${input.slug ?? "n/a"}\nCurrent plan: ${input.currentPlan}\nDesired plan: ${desired}\n\nThanks!`,
+    `Hi Sendsar team,\n\n${intro}\n\nTenant ID: ${input.tenantId}\nSlug: ${input.slug ?? "n/a"}\nCurrent plan: ${input.currentPlan}\nDesired plan: ${desired}${addonsLine}\n\nThanks!`,
   );
   return `mailto:${siteConfig.contactEmail}?subject=${subject}&body=${body}`;
 }

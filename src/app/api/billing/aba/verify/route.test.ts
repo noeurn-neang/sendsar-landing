@@ -149,6 +149,36 @@ describe("POST /api/billing/aba/verify", () => {
     expect(completeMock).not.toHaveBeenCalled();
   });
 
+  it("returns addons and purchaseKind when completing an add-on payment", async () => {
+    getPaymentMock.mockResolvedValue({
+      ...pendingPayment,
+      plan: "pro",
+      addons: ["video"],
+      purchaseKind: "addon",
+    } as never);
+    checkMock.mockResolvedValue({
+      state: "paid",
+      transactionRef: "txn_addon_1",
+    });
+    completeMock.mockResolvedValue({
+      plan: "pro",
+      addons: ["voice", "video"],
+      purchaseKind: "addon",
+    } as never);
+
+    const res = await POST(
+      jsonRequest({ paymentId: "pay_1", clientId: "client_1" }),
+    );
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      status: 1,
+      plan: "pro",
+      addons: ["video", "voice"],
+      purchaseKind: "addon",
+      redirect: "/dashboard/billing?upgraded=1",
+    });
+  });
+
   it("rejects clientId mismatch", async () => {
     getPaymentMock.mockResolvedValue(pendingPayment as never);
     const res = await POST(

@@ -181,4 +181,91 @@ describe("buildPricing & buildPricingView", () => {
     expect(formatCleanPrice(2178.8)).toBe("$2,178.80");
     expect(formatCleanPrice(2724)).toBe("$2,724");
   });
+
+  it("resolves server-side checkout amounts for plan + add-on bundles and add-on-only orders", () => {
+    const pricing = buildPricing(structuredClone(fixture) as PricingData);
+
+    // Monthly bundle: Pro ($49) + Voice ($15) + Video ($29) = $93
+    const monthlyBundle = pricing.resolveCheckout({
+      planId: "pro",
+      period: "monthly",
+      addons: ["video", "voice"],
+      purchaseKind: "plan",
+    });
+    expect(monthlyBundle).toEqual({
+      ok: true,
+      planId: "pro",
+      period: "monthly",
+      purchaseKind: "plan",
+      addons: ["video", "voice"],
+      baseAmountUsd: 49,
+      addonsAmountUsd: 44,
+      totalAmountUsd: 93,
+    });
+
+    // Annual bundle: Pro ($470) + Voice ($144) + Video ($278.40) = $892.40
+    const annualBundle = pricing.resolveCheckout({
+      planId: "pro",
+      period: "annual",
+      addons: ["voice", "video"],
+      purchaseKind: "plan",
+    });
+    expect(annualBundle).toMatchObject({
+      ok: true,
+      baseAmountUsd: 470,
+      addonsAmountUsd: 422.4,
+      totalAmountUsd: 892.4,
+    });
+
+    // Add-on-only on Scale (monthly): Video ($79)
+    const addonOnly = pricing.resolveCheckout({
+      planId: "scale",
+      period: "monthly",
+      addons: ["video"],
+      purchaseKind: "addon",
+    });
+    expect(addonOnly).toEqual({
+      ok: true,
+      planId: "scale",
+      period: "monthly",
+      purchaseKind: "addon",
+      addons: ["video"],
+      baseAmountUsd: 0,
+      addonsAmountUsd: 79,
+      totalAmountUsd: 79,
+    });
+
+    // Rejects Free + add-ons, unknown add-ons, and empty add-on-only orders
+    expect(
+      pricing.resolveCheckout({ planId: "free", period: "monthly", addons: ["voice"] }).ok,
+    ).toBe(false);
+    expect(
+      pricing.resolveCheckout({ planId: "pro", period: "monthly", addons: ["ai"] }).ok,
+    ).toBe(false);
+    expect(
+      pricing.resolveCheckout({
+        planId: "pro",
+        period: "monthly",
+        addons: [],
+        purchaseKind: "addon",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("adds active Voice & Video add-on minutes to tenant usage limits", () => {
+    const pricing = buildPricing(structuredClone(fixture) as PricingData);
+
+    expect(pricing.getPlanUsageLimits("pro")).toMatchObject({
+      voiceMinutes: 500,
+      videoMinutes: 0,
+    });
+    expect(pricing.getPlanUsageLimits("pro", ["voice", "video"])).toMatchObject({
+      voiceMinutes: 5500,
+      videoMinutes: 2000,
+    });
+    expect(pricing.getPlanUsageLimits("scale", ["voice", "video"])).toMatchObject({
+      voiceMinutes: 21500,
+      videoMinutes: 10000,
+    });
+  });
 });
